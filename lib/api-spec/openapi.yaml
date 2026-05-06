@@ -3,20 +3,27 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: MOOVY - Bus navigation API for Burkina Faso
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: auth
+    description: Authentication
+  - name: cities
+    description: City operations
+  - name: lignes
+    description: Bus line operations
+  - name: contributions
+    description: Community contributions
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +31,382 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Login user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginBody"
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /auth/register:
+    post:
+      operationId: register
+      tags: [auth]
+      summary: Register user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterBody"
+      responses:
+        "201":
+          description: Registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /auth/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: Get current user
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /cities:
+    get:
+      operationId: getCities
+      tags: [cities]
+      summary: List all cities
+      responses:
+        "200":
+          description: List of cities
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/City"
+    post:
+      operationId: createCity
+      tags: [cities]
+      summary: Create a city (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCityBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/City"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /cities/{id}:
+    get:
+      operationId: getCity
+      tags: [cities]
+      summary: Get a city
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: City
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/City"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      operationId: updateCity
+      tags: [cities]
+      summary: Update a city (admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCityBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/City"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteCity
+      tags: [cities]
+      summary: Delete a city (admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /lignes:
+    get:
+      operationId: getLignes
+      tags: [lignes]
+      summary: List bus lines
+      parameters:
+        - name: cityId
+          in: query
+          schema:
+            type: integer
+        - name: q
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of lines
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Ligne"
+    post:
+      operationId: createLigne
+      tags: [lignes]
+      summary: Create a bus line (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateLigneBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LigneDetail"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /lignes/{id}:
+    get:
+      operationId: getLigne
+      tags: [lignes]
+      summary: Get a bus line with stops
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Line detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LigneDetail"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      operationId: updateLigne
+      tags: [lignes]
+      summary: Update a bus line (admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateLigneBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LigneDetail"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteLigne
+      tags: [lignes]
+      summary: Delete a bus line (admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /contributions:
+    get:
+      operationId: getContributions
+      tags: [contributions]
+      summary: List contributions
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, approved, rejected]
+      responses:
+        "200":
+          description: List of contributions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Contribution"
+    post:
+      operationId: createContribution
+      tags: [contributions]
+      summary: Submit a contribution
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateContributionBody"
+      responses:
+        "201":
+          description: Submitted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contribution"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /contributions/{id}:
+    patch:
+      operationId: updateContribution
+      tags: [contributions]
+      summary: Update contribution status (admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateContributionBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contribution"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +417,241 @@ components:
       required:
         - status
 
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
+
+    LoginBody:
+      type: object
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+      required:
+        - email
+        - password
+
+    RegisterBody:
+      type: object
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+        name:
+          type: string
+      required:
+        - email
+        - password
+        - name
+
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        email:
+          type: string
+        name:
+          type: string
+        role:
+          type: string
+          enum: [user, admin]
+        createdAt:
+          type: string
+      required:
+        - id
+        - email
+        - name
+        - role
+        - createdAt
+
+    AuthResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        user:
+          $ref: "#/components/schemas/User"
+      required:
+        - token
+        - user
+
+    City:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        lignesCount:
+          type: integer
+      required:
+        - id
+        - name
+        - lignesCount
+
+    CreateCityBody:
+      type: object
+      properties:
+        name:
+          type: string
+      required:
+        - name
+
+    Ligne:
+      type: object
+      properties:
+        id:
+          type: integer
+        numero:
+          type: string
+        nom:
+          type: string
+        variante:
+          type: ["string", "null"]
+        cityId:
+          type: integer
+        cityName:
+          type: string
+        arretsCount:
+          type: integer
+      required:
+        - id
+        - numero
+        - nom
+        - variante
+        - cityId
+        - cityName
+        - arretsCount
+
+    Arret:
+      type: object
+      properties:
+        id:
+          type: integer
+        nom:
+          type: string
+        ordre:
+          type: integer
+      required:
+        - id
+        - nom
+        - ordre
+
+    LigneDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+        numero:
+          type: string
+        nom:
+          type: string
+        variante:
+          type: ["string", "null"]
+        cityId:
+          type: integer
+        cityName:
+          type: string
+        arrets:
+          type: array
+          items:
+            $ref: "#/components/schemas/Arret"
+        horaires:
+          type: array
+          items:
+            type: string
+      required:
+        - id
+        - numero
+        - nom
+        - variante
+        - cityId
+        - cityName
+        - arrets
+        - horaires
+
+    CreateLigneBody:
+      type: object
+      properties:
+        numero:
+          type: string
+        nom:
+          type: string
+        variante:
+          type: ["string", "null"]
+        cityId:
+          type: integer
+        arrets:
+          type: array
+          items:
+            type: string
+        horaires:
+          type: array
+          items:
+            type: string
+      required:
+        - numero
+        - nom
+        - cityId
+        - arrets
+
+    Contribution:
+      type: object
+      properties:
+        id:
+          type: integer
+        ligneId:
+          type: ["integer", "null"]
+        type:
+          type: string
+          enum: [correction, ajout, suppression]
+        content:
+          type: string
+        status:
+          type: string
+          enum: [pending, approved, rejected]
+        userName:
+          type: string
+        createdAt:
+          type: string
+      required:
+        - id
+        - ligneId
+        - type
+        - content
+        - status
+        - userName
+        - createdAt
+
+    CreateContributionBody:
+      type: object
+      properties:
+        ligneId:
+          type: ["integer", "null"]
+        type:
+          type: string
+          enum: [correction, ajout, suppression]
+        content:
+          type: string
+        userName:
+          type: string
+      required:
+        - type
+        - content
+        - userName
+
+    UpdateContributionBody:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [approved, rejected]
+      required:
+        - status
