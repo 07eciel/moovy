@@ -203,10 +203,14 @@ export const DeleteLigneParams = zod.object({
 });
 
 /**
- * @summary List contributions
+ * @summary List contributions (pending+approved visible to all, rejected only for admins)
  */
 export const GetContributionsQueryParams = zod.object({
   status: zod.enum(["pending", "approved", "rejected"]).optional(),
+  userIdentifier: zod.coerce
+    .string()
+    .optional()
+    .describe("Device or user identifier to compute userHasLiked"),
 });
 
 export const GetContributionsResponseItem = zod.object({
@@ -216,6 +220,8 @@ export const GetContributionsResponseItem = zod.object({
   content: zod.string(),
   status: zod.enum(["pending", "approved", "rejected"]),
   userName: zod.string(),
+  likesCount: zod.number(),
+  userHasLiked: zod.boolean(),
   createdAt: zod.string(),
 });
 export const GetContributionsResponse = zod.array(GetContributionsResponseItem);
@@ -248,5 +254,39 @@ export const UpdateContributionResponse = zod.object({
   content: zod.string(),
   status: zod.enum(["pending", "approved", "rejected"]),
   userName: zod.string(),
+  likesCount: zod.number(),
+  userHasLiked: zod.boolean(),
   createdAt: zod.string(),
+});
+
+/**
+ * @summary Like a contribution
+ */
+export const LikeContributionParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const LikeContributionBody = zod.object({
+  userIdentifier: zod.string(),
+});
+
+export const LikeContributionResponse = zod.object({
+  likesCount: zod.number(),
+  userHasLiked: zod.boolean(),
+});
+
+/**
+ * @summary Unlike a contribution
+ */
+export const UnlikeContributionParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const UnlikeContributionBody = zod.object({
+  userIdentifier: zod.string(),
+});
+
+export const UnlikeContributionResponse = zod.object({
+  likesCount: zod.number(),
+  userHasLiked: zod.boolean(),
 });

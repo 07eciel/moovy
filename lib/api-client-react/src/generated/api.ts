@@ -29,6 +29,8 @@ import type {
   HealthStatus,
   Ligne,
   LigneDetail,
+  LikeBody,
+  LikeResponse,
   LoginBody,
   RegisterBody,
   UpdateContributionBody,
@@ -1190,7 +1192,7 @@ export const useDeleteLigne = <
 };
 
 /**
- * @summary List contributions
+ * @summary List contributions (pending+approved visible to all, rejected only for admins)
  */
 export const getGetContributionsUrl = (params?: GetContributionsParams) => {
   const normalizedParams = new URLSearchParams();
@@ -1260,7 +1262,7 @@ export type GetContributionsQueryResult = NonNullable<
 export type GetContributionsQueryError = ErrorType<unknown>;
 
 /**
- * @summary List contributions
+ * @summary List contributions (pending+approved visible to all, rejected only for admins)
  */
 
 export function useGetContributions<
@@ -1457,4 +1459,178 @@ export const useUpdateContribution = <
   TContext
 > => {
   return useMutation(getUpdateContributionMutationOptions(options));
+};
+
+/**
+ * @summary Like a contribution
+ */
+export const getLikeContributionUrl = (id: number) => {
+  return `/api/contributions/${id}/like`;
+};
+
+export const likeContribution = async (
+  id: number,
+  likeBody: LikeBody,
+  options?: RequestInit,
+): Promise<LikeResponse> => {
+  return customFetch<LikeResponse>(getLikeContributionUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(likeBody),
+  });
+};
+
+export const getLikeContributionMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof likeContribution>>,
+    TError,
+    { id: number; data: BodyType<LikeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof likeContribution>>,
+  TError,
+  { id: number; data: BodyType<LikeBody> },
+  TContext
+> => {
+  const mutationKey = ["likeContribution"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof likeContribution>>,
+    { id: number; data: BodyType<LikeBody> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return likeContribution(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type LikeContributionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof likeContribution>>
+>;
+export type LikeContributionMutationBody = BodyType<LikeBody>;
+export type LikeContributionMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Like a contribution
+ */
+export const useLikeContribution = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof likeContribution>>,
+    TError,
+    { id: number; data: BodyType<LikeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof likeContribution>>,
+  TError,
+  { id: number; data: BodyType<LikeBody> },
+  TContext
+> => {
+  return useMutation(getLikeContributionMutationOptions(options));
+};
+
+/**
+ * @summary Unlike a contribution
+ */
+export const getUnlikeContributionUrl = (id: number) => {
+  return `/api/contributions/${id}/like`;
+};
+
+export const unlikeContribution = async (
+  id: number,
+  likeBody: LikeBody,
+  options?: RequestInit,
+): Promise<LikeResponse> => {
+  return customFetch<LikeResponse>(getUnlikeContributionUrl(id), {
+    ...options,
+    method: "DELETE",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(likeBody),
+  });
+};
+
+export const getUnlikeContributionMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof unlikeContribution>>,
+    TError,
+    { id: number; data: BodyType<LikeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof unlikeContribution>>,
+  TError,
+  { id: number; data: BodyType<LikeBody> },
+  TContext
+> => {
+  const mutationKey = ["unlikeContribution"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof unlikeContribution>>,
+    { id: number; data: BodyType<LikeBody> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return unlikeContribution(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UnlikeContributionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof unlikeContribution>>
+>;
+export type UnlikeContributionMutationBody = BodyType<LikeBody>;
+export type UnlikeContributionMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Unlike a contribution
+ */
+export const useUnlikeContribution = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof unlikeContribution>>,
+    TError,
+    { id: number; data: BodyType<LikeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof unlikeContribution>>,
+  TError,
+  { id: number; data: BodyType<LikeBody> },
+  TContext
+> => {
+  return useMutation(getUnlikeContributionMutationOptions(options));
 };

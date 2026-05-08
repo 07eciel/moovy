@@ -336,13 +336,18 @@ paths:
     get:
       operationId: getContributions
       tags: [contributions]
-      summary: List contributions
+      summary: List contributions (pending+approved visible to all, rejected only for admins)
       parameters:
         - name: status
           in: query
           schema:
             type: string
             enum: [pending, approved, rejected]
+        - name: userIdentifier
+          in: query
+          schema:
+            type: string
+          description: Device or user identifier to compute userHasLiked
       responses:
         "200":
           description: List of contributions
@@ -402,6 +407,66 @@ paths:
                 $ref: "#/components/schemas/Contribution"
         "403":
           description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /contributions/{id}/like:
+    post:
+      operationId: likeContribution
+      tags: [contributions]
+      summary: Like a contribution
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LikeBody"
+      responses:
+        "200":
+          description: Liked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LikeResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: unlikeContribution
+      tags: [contributions]
+      summary: Unlike a contribution
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LikeBody"
+      responses:
+        "200":
+          description: Unliked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LikeResponse"
+        "404":
+          description: Not found
           content:
             application/json:
               schema:
@@ -619,6 +684,10 @@ components:
           enum: [pending, approved, rejected]
         userName:
           type: string
+        likesCount:
+          type: integer
+        userHasLiked:
+          type: boolean
         createdAt:
           type: string
       required:
@@ -628,6 +697,8 @@ components:
         - content
         - status
         - userName
+        - likesCount
+        - userHasLiked
         - createdAt
 
     CreateContributionBody:
@@ -655,3 +726,22 @@ components:
           enum: [approved, rejected]
       required:
         - status
+
+    LikeBody:
+      type: object
+      properties:
+        userIdentifier:
+          type: string
+      required:
+        - userIdentifier
+
+    LikeResponse:
+      type: object
+      properties:
+        likesCount:
+          type: integer
+        userHasLiked:
+          type: boolean
+      required:
+        - likesCount
+        - userHasLiked

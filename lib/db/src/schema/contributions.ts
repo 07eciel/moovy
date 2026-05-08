@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, integer, unique } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { lignesTable } from "./lignes";
@@ -12,6 +12,15 @@ export const contributionsTable = pgTable("contributions", {
   userName: text("user_name").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const contributionLikesTable = pgTable("contribution_likes", {
+  id: serial("id").primaryKey(),
+  contributionId: integer("contribution_id").notNull().references(() => contributionsTable.id, { onDelete: "cascade" }),
+  userIdentifier: text("user_identifier").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  unique("contribution_likes_unique").on(table.contributionId, table.userIdentifier),
+]);
 
 export const insertContributionSchema = createInsertSchema(contributionsTable).omit({ id: true, createdAt: true });
 export type InsertContribution = z.infer<typeof insertContributionSchema>;

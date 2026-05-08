@@ -119,6 +119,8 @@ export interface Contribution {
   content: string;
   status: ContributionStatus;
   userName: string;
+  likesCount: number;
+  userHasLiked: boolean;
   createdAt: string;
 }
 
@@ -151,6 +153,15 @@ export interface UpdateContributionBody {
   status: UpdateContributionBodyStatus;
 }
 
+export interface LikeBody {
+  userIdentifier: string;
+}
+
+export interface LikeResponse {
+  likesCount: number;
+  userHasLiked: boolean;
+}
+
 export type GetLignesParams = {
   cityId?: number;
   q?: string;
@@ -158,6 +169,10 @@ export type GetLignesParams = {
 
 export type GetContributionsParams = {
   status?: GetContributionsStatus;
+  /**
+   * Device or user identifier to compute userHasLiked
+   */
+  userIdentifier?: string;
 };
 
 export type GetContributionsStatus =
