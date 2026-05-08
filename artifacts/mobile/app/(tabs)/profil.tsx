@@ -1,5 +1,5 @@
-import { Redirect } from "expo-router";
+import { View } from "react-native";
 
 export default function ProfilTab() {
-  return <Redirect href="/profil" />;
+  return <View />;
 }

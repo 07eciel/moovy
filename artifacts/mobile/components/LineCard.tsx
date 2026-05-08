@@ -10,8 +10,16 @@ interface LineCardProps {
   compact?: boolean;
 }
 
+function getNumeroDisplay(numero: string): string {
+  if (numero.length > 3 || !/^[\dA-Z]{1,3}$/i.test(numero)) {
+    return "★";
+  }
+  return numero;
+}
+
 export function LineCard({ ligne, onPress, compact = false }: LineCardProps) {
   const colors = useColors();
+  const display = getNumeroDisplay(ligne.numero);
 
   return (
     <Pressable
@@ -28,7 +36,7 @@ export function LineCard({ ligne, onPress, compact = false }: LineCardProps) {
     >
       <View style={[styles.badge, { backgroundColor: colors.primary }]}>
         <Text style={[styles.badgeText, { color: colors.primaryForeground }]} numberOfLines={1}>
-          {ligne.numero}
+          {display}
         </Text>
       </View>
 
@@ -41,13 +49,13 @@ export function LineCard({ ligne, onPress, compact = false }: LineCardProps) {
         </Text>
         <View style={styles.meta}>
           <View style={styles.metaItem}>
-            <Ionicons name="location-outline" size={12} color={colors.mutedForeground} />
+            <Ionicons name="map-outline" size={12} color={colors.primary} />
             <Text style={[styles.metaText, { color: colors.mutedForeground }]}>
               {ligne.cityName}
             </Text>
           </View>
           <View style={styles.metaItem}>
-            <Ionicons name="bus-outline" size={12} color={colors.mutedForeground} />
+            <Ionicons name="navigate-outline" size={12} color={colors.primary} />
             <Text style={[styles.metaText, { color: colors.mutedForeground }]}>
               {ligne.arretsCount} arrêts
             </Text>
@@ -78,7 +86,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   badgeText: {
-    fontSize: 11,
+    fontSize: Platform.OS === "web" ? 13 : 12,
     fontFamily: "Inter_700Bold",
     textAlign: "center",
   },
