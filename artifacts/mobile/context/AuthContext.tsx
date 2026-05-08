@@ -1,11 +1,12 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { setAuthTokenGetter, setBaseUrl } from "@workspace/api-client-react";
+import { setAuthTokenGetter } from "@workspace/api-client-react";
 import React, { createContext, useContext, useEffect, useState } from "react";
 
 export interface AuthUser {
   id: number;
   email: string;
   name: string;
+  phone?: string;
   role: "user" | "admin";
 }
 
@@ -15,6 +16,7 @@ interface AuthContextType {
   isLoading: boolean;
   login: (token: string, user: AuthUser) => Promise<void>;
   logout: () => Promise<void>;
+  updateUser: (updates: Partial<AuthUser>) => Promise<void>;
   isAdmin: boolean;
 }
 
@@ -24,6 +26,7 @@ const AuthContext = createContext<AuthContextType>({
   isLoading: true,
   login: async () => {},
   logout: async () => {},
+  updateUser: async () => {},
   isAdmin: false,
 });
 
@@ -40,7 +43,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const t = await AsyncStorage.getItem(TOKEN_KEY);
       return t;
     });
-
     loadStoredAuth();
   }, []);
 
@@ -50,7 +52,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         AsyncStorage.getItem(TOKEN_KEY),
         AsyncStorage.getItem(USER_KEY),
       ]);
-
       if (storedToken && storedUser) {
         setToken(storedToken);
         setUser(JSON.parse(storedUser) as AuthUser);
@@ -79,6 +80,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   }
 
+  async function updateUser(updates: Partial<AuthUser>) {
+    const updated = { ...user, ...updates } as AuthUser;
+    await AsyncStorage.setItem(USER_KEY, JSON.stringify(updated));
+    setUser(updated);
+  }
+
   return (
     <AuthContext.Provider
       value={{
@@ -87,6 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isLoading,
         login,
         logout,
+        updateUser,
         isAdmin: user?.role === "admin",
       }}
     >

@@ -23,9 +23,9 @@ function NativeTabLayout() {
         <Icon sf={{ default: "magnifyingglass", selected: "magnifyingglass" }} />
         <Label>Recherche</Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="profil">
-        <Icon sf={{ default: "person", selected: "person.fill" }} />
-        <Label>Profil</Label>
+      <NativeTabs.Trigger name="contributions">
+        <Icon sf={{ default: "bubble.left.and.bubble.right", selected: "bubble.left.and.bubble.right.fill" }} />
+        <Label>Contributions</Label>
       </NativeTabs.Trigger>
     </NativeTabs>
   );
@@ -104,17 +104,18 @@ function ClassicTabLayout() {
         }}
       />
       <Tabs.Screen
-        name="profil"
+        name="contributions"
         options={{
-          title: "Profil",
+          title: "Contributions",
           tabBarIcon: ({ color, size }) =>
             isIOS ? (
-              <SymbolView name="person.fill" tintColor={color} size={size} />
+              <SymbolView name="bubble.left.and.bubble.right.fill" tintColor={color} size={size} />
             ) : (
-              <Ionicons name="person" size={size} color={color} />
+              <Ionicons name="chatbubbles-outline" size={size} color={color} />
             ),
         }}
       />
+      <Tabs.Screen name="profil" options={{ href: null }} />
     </Tabs>
   );
 }

@@ -1,8 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useGetCities, useGetLignes } from "@workspace/api-client-react";
 import { useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useState, useCallback } from "react";
 import {
+  Dimensions,
   Platform,
   Pressable,
   RefreshControl,
@@ -12,54 +13,98 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { CityCard } from "@/components/CityCard";
 import { LineCard } from "@/components/LineCard";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 
-function NextBusWidget() {
-  const colors = useColors();
+const { width: SCREEN_W } = Dimensions.get("window");
+const CARD_W = Math.min((SCREEN_W - 52) / 2, 200);
 
+const CITY_PALETTE = [
+  { bg: "#16A34A", text: "#fff", icon: "🌿" },
+  { bg: "#FACC15", text: "#1c1917", icon: "☀️" },
+  { bg: "#6366f1", text: "#fff", icon: "🏙️" },
+  { bg: "#f97316", text: "#fff", icon: "🌆" },
+  { bg: "#ec4899", text: "#fff", icon: "🌸" },
+];
+
+function getGreeting(name?: string) {
+  const h = new Date().getHours();
+  const base = h < 12 ? "Bonjour" : h < 18 ? "Bon après-midi" : "Bonsoir";
+  return name ? `${base}, ${name.split(" ")[0]}` : base;
+}
+
+function getNextDeparture() {
   const hours = [5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22];
   const now = new Date();
   const nowMins = now.getHours() * 60 + now.getMinutes();
   const next = hours.find(h => h * 60 > nowMins);
+  if (!next) return null;
+  return { label: `${String(next).padStart(2,"0")}:00`, minsLeft: next * 60 - nowMins };
+}
 
-  if (!next) {
+function NextBusCard() {
+  const colors = useColors();
+  const dep = getNextDeparture();
+
+  if (!dep) {
     return (
-      <View style={[styles.busWidget, { backgroundColor: colors.muted, borderColor: colors.border }]}>
-        <View style={styles.busWidgetLeft}>
-          <Ionicons name="moon-outline" size={20} color={colors.mutedForeground} />
-          <Text style={[styles.busWidgetLabel, { color: colors.mutedForeground }]}>
-            Service terminé pour aujourd'hui
-          </Text>
+      <View style={[styles.nextBusCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <Ionicons name="moon-outline" size={22} color={colors.mutedForeground} />
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.nextBusLabel, { color: colors.mutedForeground }]}>Service terminé</Text>
+          <Text style={[styles.nextBusTime, { color: colors.foreground }]}>Reprise à 05:00</Text>
         </View>
-        <Text style={[styles.busWidgetSub, { color: colors.mutedForeground }]}>Reprend à 05:00</Text>
       </View>
     );
   }
 
-  const minsLeft = next * 60 - nowMins;
-  const h = String(next).padStart(2, "0");
-
   return (
-    <View style={[styles.busWidget, { backgroundColor: colors.primary }]}>
-      <View style={styles.busWidgetLeft}>
-        <View style={styles.busIconBg}>
-          <Ionicons name="bus" size={18} color={colors.primary} />
+    <View style={[styles.nextBusCard, { backgroundColor: colors.primary }]}>
+      <View style={styles.nextBusLeft}>
+        <View style={styles.nextBusBadge}>
+          <Ionicons name="bus" size={12} color={colors.primary} />
+          <Text style={[styles.nextBusBadgeText, { color: colors.primary }]}>Prochain départ</Text>
         </View>
-        <View>
-          <Text style={[styles.busWidgetLabel, { color: "rgba(255,255,255,0.8)" }]}>
-            Prochain départ
-          </Text>
-          <Text style={styles.busWidgetTime}>{h}:00</Text>
-        </View>
+        <Text style={styles.nextBusTimeWhite}>{dep.label}</Text>
+        <Text style={styles.nextBusSub}>dans {dep.minsLeft} min</Text>
       </View>
-      <View style={styles.busWidgetRight}>
-        <Text style={styles.busWidgetMins}>{minsLeft}</Text>
-        <Text style={[styles.busWidgetLabel, { color: "rgba(255,255,255,0.8)" }]}>min</Text>
+      <View style={styles.nextBusCountdown}>
+        <Text style={styles.nextBusCountdownNum}>{dep.minsLeft}</Text>
+        <Text style={styles.nextBusCountdownUnit}>min</Text>
       </View>
     </View>
+  );
+}
+
+function CityBentoCard({
+  city,
+  index,
+  onPress,
+}: {
+  city: { id: number; name: string; lignesCount: number };
+  index: number;
+  onPress: () => void;
+}) {
+  const palette = CITY_PALETTE[index % CITY_PALETTE.length];
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.cityCard,
+        { backgroundColor: palette.bg, width: CARD_W, opacity: pressed ? 0.88 : 1 },
+      ]}
+    >
+      <Text style={styles.cityEmoji}>{palette.icon}</Text>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.cityName, { color: palette.text }]} numberOfLines={2}>
+          {city.name}
+        </Text>
+        <Text style={[styles.cityCount, { color: palette.text + "CC" }]}>
+          {city.lignesCount} ligne{city.lignesCount !== 1 ? "s" : ""}
+        </Text>
+      </View>
+    </Pressable>
   );
 }
 
@@ -70,16 +115,17 @@ export default function HomeScreen() {
   const { user } = useAuth();
   const [refreshing, setRefreshing] = useState(false);
 
-  const { data: cities, refetch: refetchCities, isLoading: citiesLoading } = useGetCities();
+  const { data: cities, refetch: refetchCities } = useGetCities();
   const { data: lignes, refetch: refetchLignes } = useGetLignes({ q: "" });
 
-  const recentLignes = lignes?.slice(0, 5) ?? [];
+  const activeCities = (cities ?? []).filter(c => c.lignesCount > 0);
+  const featuredLines = lignes?.slice(0, 4) ?? [];
 
-  async function onRefresh() {
+  const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await Promise.all([refetchCities(), refetchLignes()]);
     setRefreshing(false);
-  }
+  }, [refetchCities, refetchLignes]);
 
   const topInset = Platform.OS === "web" ? 20 : insets.top;
   const bottomInset = Platform.OS === "web" ? 34 : insets.bottom;
@@ -87,235 +133,233 @@ export default function HomeScreen() {
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={[
-        styles.content,
-        { paddingTop: topInset + 20, paddingBottom: bottomInset + 110 },
-      ]}
+      contentContainerStyle={[styles.content, { paddingTop: topInset + 20, paddingBottom: bottomInset + 100 }]}
       showsVerticalScrollIndicator={false}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
       }
     >
+      {/* ── Header ── */}
       <View style={styles.header}>
-        <View style={styles.headerText}>
+        <View>
           <Text style={[styles.greeting, { color: colors.mutedForeground }]}>
-            {user ? `Bonjour, ${user.name.split(" ")[0]} 👋` : "Bienvenue sur"}
+            {getGreeting(user?.name)}
           </Text>
-          <Text style={[styles.appName, { color: colors.foreground }]}>MOOVY</Text>
-          <Text style={[styles.tagline, { color: colors.mutedForeground }]}>
-            Transport SOTRACO · Burkina Faso
-          </Text>
+          <Text style={[styles.brand, { color: colors.foreground }]}>MOOVY</Text>
         </View>
         <Pressable
-          style={[styles.profileBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
-          onPress={() => router.push("/(tabs)/profil")}
+          onPress={() => router.push("/profil")}
+          style={[styles.avatarBtn, { backgroundColor: colors.primary }]}
         >
-          <Ionicons
-            name={user ? "person" : "person-outline"}
-            size={20}
-            color={colors.primary}
-          />
+          {user ? (
+            <Text style={[styles.avatarInitial, { color: colors.primaryForeground }]}>
+              {user.name.charAt(0).toUpperCase()}
+            </Text>
+          ) : (
+            <Ionicons name="person-outline" size={20} color={colors.primaryForeground} />
+          )}
         </Pressable>
       </View>
 
-      <NextBusWidget />
+      {/* ── Recherche ── */}
+      <Pressable
+        onPress={() => router.push("/(tabs)/search")}
+        style={[styles.searchBar, { backgroundColor: colors.card, borderColor: colors.border }]}
+      >
+        <Ionicons name="search" size={18} color={colors.mutedForeground} />
+        <Text style={[styles.searchPlaceholder, { color: colors.mutedForeground }]}>
+          Rechercher une ligne ou un arrêt…
+        </Text>
+      </Pressable>
 
+      {/* ── Prochain bus ── */}
+      <NextBusCard />
+
+      {/* ── Stats ── */}
       <View style={styles.statsRow}>
-        <View style={[styles.statCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={[styles.statValue, { color: colors.primary }]}>
-            {cities?.reduce((s, c) => s + c.lignesCount, 0) ?? "—"}
-          </Text>
-          <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>Lignes</Text>
-        </View>
-        <View style={[styles.statCard, { backgroundColor: colors.accent }]}>
-          <Text style={[styles.statValue, { color: colors.accentForeground }]}>
-            {cities?.filter(c => c.lignesCount > 0).length ?? "—"}
-          </Text>
-          <Text style={[styles.statLabel, { color: colors.accentForeground }]}>Villes</Text>
-        </View>
-        <View style={[styles.statCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={[styles.statValue, { color: colors.primary }]}>18</Text>
-          <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>Départs/j</Text>
-        </View>
+        {[
+          { label: "Lignes", value: lignes?.length ?? "—", icon: "git-branch-outline" as const },
+          { label: "Villes", value: activeCities.length || "—", icon: "location-outline" as const },
+          { label: "Départs/j", value: 18, icon: "time-outline" as const },
+        ].map(stat => (
+          <View key={stat.label} style={[styles.statChip, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Ionicons name={stat.icon} size={14} color={colors.primary} />
+            <Text style={[styles.statValue, { color: colors.foreground }]}>{stat.value}</Text>
+            <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>{stat.label}</Text>
+          </View>
+        ))}
       </View>
 
-      <View style={styles.section}>
-        <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Villes</Text>
-          <View style={[styles.sectionBadge, { backgroundColor: colors.muted }]}>
-            <Text style={[styles.sectionBadgeText, { color: colors.mutedForeground }]}>
-              {cities?.length ?? 0}
-            </Text>
+      {/* ── Villes ── */}
+      {activeCities.length > 0 && (
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Villes desservies</Text>
+            <Pressable onPress={() => router.push("/(tabs)/lignes")} style={styles.seeAll}>
+              <Text style={[styles.seeAllText, { color: colors.primary }]}>Voir tout</Text>
+              <Ionicons name="chevron-forward" size={14} color={colors.primary} />
+            </Pressable>
           </View>
-        </View>
-
-        {citiesLoading ? (
-          <View style={styles.citiesGrid}>
-            {[0, 1, 2, 3].map(i => (
-              <View key={i} style={[styles.citySkeletonCard, { backgroundColor: colors.muted, flex: 1 }]} />
-            ))}
-          </View>
-        ) : (
-          <View style={styles.citiesGrid}>
-            {(cities ?? []).filter(c => c.name !== "Dédougou" || c.lignesCount > 0).map((city, index) => (
-              <CityCard
+          <View style={styles.cityGrid}>
+            {activeCities.map((city, i) => (
+              <CityBentoCard
                 key={city.id}
                 city={city}
-                index={index}
+                index={i}
                 onPress={() =>
                   router.push({ pathname: "/city/[id]", params: { id: city.id, name: city.name } })
                 }
               />
             ))}
           </View>
-        )}
-      </View>
+        </View>
+      )}
 
-      <View style={styles.section}>
-        <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Lignes récentes</Text>
-          <Pressable
-            style={styles.seeAllBtn}
-            onPress={() => router.push("/(tabs)/lignes")}
-          >
-            <Text style={[styles.seeAll, { color: colors.primary }]}>Voir tout</Text>
-            <Ionicons name="chevron-forward" size={14} color={colors.primary} />
-          </Pressable>
+      {/* ── Lignes à explorer ── */}
+      {featuredLines.length > 0 && (
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Lignes à explorer</Text>
+            <Pressable onPress={() => router.push("/(tabs)/lignes")} style={styles.seeAll}>
+              <Text style={[styles.seeAllText, { color: colors.primary }]}>Toutes</Text>
+              <Ionicons name="chevron-forward" size={14} color={colors.primary} />
+            </Pressable>
+          </View>
+          <View style={styles.linesList}>
+            {featuredLines.map(ligne => (
+              <LineCard
+                key={ligne.id}
+                ligne={ligne}
+                compact
+                onPress={() =>
+                  router.push({ pathname: "/line/[id]", params: { id: ligne.id } })
+                }
+              />
+            ))}
+          </View>
         </View>
-        <View style={styles.linesList}>
-          {recentLignes.map(ligne => (
-            <LineCard
-              key={ligne.id}
-              ligne={ligne}
-              compact
-              onPress={() =>
-                router.push({ pathname: "/line/[id]", params: { id: ligne.id } })
-              }
-            />
-          ))}
-        </View>
-      </View>
-
-      <Pressable
-        style={[styles.contributeCard, { backgroundColor: colors.muted, borderColor: colors.border }]}
-        onPress={() => router.push("/contribute")}
-      >
-        <View style={[styles.contributeIcon, { backgroundColor: colors.accent }]}>
-          <Ionicons name="pencil" size={18} color={colors.accentForeground} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.contributeTitle, { color: colors.foreground }]}>
-            Contribuer aux données
-          </Text>
-          <Text style={[styles.contributeSub, { color: colors.mutedForeground }]}>
-            Signalez une erreur ou ajoutez un arrêt manquant
-          </Text>
-        </View>
-        <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
-      </Pressable>
+      )}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { paddingHorizontal: 20, gap: 28 },
+  content: { paddingHorizontal: 20, gap: 20 },
 
   header: {
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "space-between",
-    gap: 12,
   },
-  headerText: { gap: 2 },
-  greeting: { fontSize: 14, fontFamily: "Inter_400Regular" },
-  appName: { fontSize: 38, fontFamily: "Inter_700Bold", letterSpacing: -1.5, lineHeight: 44 },
-  tagline: { fontSize: 13, fontFamily: "Inter_400Regular" },
-  profileBtn: {
+  greeting: { fontSize: 14, fontFamily: "Inter_400Regular", marginBottom: 2 },
+  brand: { fontSize: 32, fontFamily: "Inter_700Bold", letterSpacing: -1 },
+  avatarBtn: {
     width: 44,
     height: 44,
     borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1.5,
-    marginTop: 6,
+    marginTop: 4,
   },
+  avatarInitial: { fontSize: 18, fontFamily: "Inter_700Bold" },
 
-  busWidget: {
+  searchBar: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    padding: 20,
-    borderRadius: 20,
-    borderWidth: 0,
-  },
-  busWidgetLeft: { flexDirection: "row", alignItems: "center", gap: 14 },
-  busIconBg: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: "rgba(255,255,255,0.9)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  busWidgetLabel: { fontSize: 12, fontFamily: "Inter_400Regular" },
-  busWidgetTime: { fontSize: 24, fontFamily: "Inter_700Bold", color: "#fff", letterSpacing: -0.5 },
-  busWidgetRight: { alignItems: "center" },
-  busWidgetMins: { fontSize: 32, fontFamily: "Inter_700Bold", color: "#fff", letterSpacing: -1 },
-  busWidgetSub: { fontSize: 12, fontFamily: "Inter_400Regular" },
-
-  statsRow: { flexDirection: "row", gap: 10 },
-  statCard: {
-    flex: 1,
-    padding: 16,
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     borderRadius: 16,
-    borderWidth: 1.5,
+    borderWidth: 1,
+  },
+  searchPlaceholder: { flex: 1, fontSize: 14, fontFamily: "Inter_400Regular" },
+
+  nextBusCard: {
+    borderRadius: 20,
+    padding: 20,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 16,
+  },
+  nextBusLeft: { flex: 1, gap: 4 },
+  nextBusBadge: {
+    flexDirection: "row",
     alignItems: "center",
     gap: 4,
+    backgroundColor: "rgba(255,255,255,0.9)",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 20,
+    alignSelf: "flex-start",
   },
-  statValue: { fontSize: 24, fontFamily: "Inter_700Bold" },
+  nextBusBadgeText: { fontSize: 11, fontFamily: "Inter_600SemiBold" },
+  nextBusTimeWhite: {
+    fontSize: 36,
+    fontFamily: "Inter_700Bold",
+    color: "#fff",
+    letterSpacing: -1,
+    marginTop: 4,
+  },
+  nextBusSub: { fontSize: 13, fontFamily: "Inter_400Regular", color: "rgba(255,255,255,0.8)" },
+  nextBusLabel: { fontSize: 14, fontFamily: "Inter_500Medium" },
+  nextBusTime: { fontSize: 20, fontFamily: "Inter_700Bold", marginTop: 2 },
+  nextBusCountdown: { alignItems: "center" },
+  nextBusCountdownNum: {
+    fontSize: 52,
+    fontFamily: "Inter_700Bold",
+    color: "#fff",
+    letterSpacing: -2,
+    lineHeight: 54,
+  },
+  nextBusCountdownUnit: {
+    fontSize: 14,
+    fontFamily: "Inter_500Medium",
+    color: "rgba(255,255,255,0.75)",
+  },
+
+  statsRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  statChip: {
+    flex: 1,
+    flexDirection: "column",
+    alignItems: "center",
+    gap: 2,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  statValue: { fontSize: 18, fontFamily: "Inter_700Bold" },
   statLabel: { fontSize: 11, fontFamily: "Inter_400Regular" },
 
-  section: { gap: 14 },
+  section: { gap: 12 },
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  sectionTitle: { fontSize: 20, fontFamily: "Inter_700Bold" },
-  sectionBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
-  },
-  sectionBadgeText: { fontSize: 12, fontFamily: "Inter_600SemiBold" },
-  seeAllBtn: { flexDirection: "row", alignItems: "center", gap: 2 },
-  seeAll: { fontSize: 14, fontFamily: "Inter_500Medium" },
+  sectionTitle: { fontSize: 18, fontFamily: "Inter_700Bold", letterSpacing: -0.3 },
+  seeAll: { flexDirection: "row", alignItems: "center", gap: 2 },
+  seeAllText: { fontSize: 13, fontFamily: "Inter_500Medium" },
 
-  citiesGrid: {
+  cityGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 10,
+    gap: 12,
   },
-  citySkeletonCard: { height: 130, borderRadius: 16, minWidth: 130 },
+  cityCard: {
+    borderRadius: 20,
+    padding: 16,
+    gap: 8,
+    minHeight: 110,
+    justifyContent: "space-between",
+  },
+  cityEmoji: { fontSize: 28 },
+  cityName: { fontSize: 16, fontFamily: "Inter_700Bold", lineHeight: 20 },
+  cityCount: { fontSize: 12, fontFamily: "Inter_500Medium", marginTop: 2 },
 
   linesList: { gap: 10 },
-
-  contributeCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    padding: 18,
-    borderRadius: 18,
-    borderWidth: 1.5,
-  },
-  contributeIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  contributeTitle: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
-  contributeSub: { fontSize: 12, fontFamily: "Inter_400Regular", marginTop: 2 },
 });

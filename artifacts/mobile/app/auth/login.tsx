@@ -4,7 +4,6 @@ import { useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Platform,
   Pressable,
   StyleSheet,
@@ -26,6 +25,7 @@ export default function LoginScreen() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showForgot, setShowForgot] = useState(false);
   const passwordRef = useRef<TextInput>(null);
 
   const loginMutation = useLogin();
@@ -47,6 +47,7 @@ export default function LoginScreen() {
         id: result.user.id,
         email: result.user.email,
         name: result.user.name,
+        phone: result.user.phone ?? undefined,
         role: result.user.role as "user" | "admin",
       });
       if (router.canGoBack()) {
@@ -65,6 +66,42 @@ export default function LoginScreen() {
   }
 
   const topInset = Platform.OS === "web" ? 67 : insets.top;
+
+  if (showForgot) {
+    return (
+      <View style={[styles.container, { backgroundColor: colors.background }]}>
+        <View style={[styles.forgotWrap, { paddingTop: topInset + 20 }]}>
+          <Pressable style={styles.backBtn} onPress={() => setShowForgot(false)}>
+            <Ionicons name="chevron-back" size={24} color={colors.foreground} />
+          </Pressable>
+          <View style={[styles.logoRow, { backgroundColor: "#6366f1" }]}>
+            <Ionicons name="mail" size={32} color="#fff" />
+          </View>
+          <Text style={[styles.title, { color: colors.foreground }]}>Mot de passe oublié</Text>
+          <Text style={[styles.sub, { color: colors.mutedForeground, marginBottom: 8 }]}>
+            La réinitialisation par email n'est pas encore disponible.
+          </Text>
+          <View style={[styles.infoBox, { backgroundColor: colors.muted, borderColor: colors.border }]}>
+            <Ionicons name="information-circle-outline" size={18} color={colors.primary} />
+            <Text style={[styles.infoText, { color: colors.foreground }]}>
+              Contactez l'administrateur MOOVY pour réinitialiser votre mot de passe :{"\n"}
+              <Text style={{ color: colors.primary, fontFamily: "Inter_600SemiBold" }}>
+                admin@moovy.bf
+              </Text>
+            </Text>
+          </View>
+          <Pressable
+            style={[styles.loginBtn, { backgroundColor: colors.primary, marginTop: 8 }]}
+            onPress={() => setShowForgot(false)}
+          >
+            <Text style={[styles.loginBtnText, { color: colors.primaryForeground }]}>
+              Retour à la connexion
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <KeyboardAwareScrollView
@@ -117,7 +154,14 @@ export default function LoginScreen() {
         </View>
 
         <View style={styles.field}>
-          <Text style={[styles.label, { color: colors.foreground }]}>Mot de passe</Text>
+          <View style={styles.labelRow}>
+            <Text style={[styles.label, { color: colors.foreground }]}>Mot de passe</Text>
+            <Pressable onPress={() => setShowForgot(true)}>
+              <Text style={[styles.forgotLink, { color: colors.primary }]}>
+                Mot de passe oublié ?
+              </Text>
+            </Pressable>
+          </View>
           <View style={[styles.inputRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Ionicons name="lock-closed-outline" size={18} color={colors.mutedForeground} />
             <TextInput
@@ -199,7 +243,9 @@ const styles = StyleSheet.create({
   errorText: { flex: 1, fontSize: 13, fontFamily: "Inter_400Regular", color: "#DC2626" },
   form: { gap: 16, marginTop: 4 },
   field: { gap: 6 },
+  labelRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   label: { fontSize: 14, fontFamily: "Inter_500Medium" },
+  forgotLink: { fontSize: 13, fontFamily: "Inter_500Medium" },
   inputRow: {
     flexDirection: "row", alignItems: "center", gap: 10,
     paddingHorizontal: 14, paddingVertical: 14,
@@ -221,4 +267,10 @@ const styles = StyleSheet.create({
     padding: 10, borderRadius: 10, borderWidth: 1, marginTop: 8,
   },
   hintText: { fontSize: 11, fontFamily: "Inter_400Regular", flex: 1 },
+  forgotWrap: { flex: 1, paddingHorizontal: 24, gap: 14 },
+  infoBox: {
+    flexDirection: "row", alignItems: "flex-start", gap: 10,
+    padding: 16, borderRadius: 14, borderWidth: 1,
+  },
+  infoText: { flex: 1, fontSize: 14, fontFamily: "Inter_400Regular", lineHeight: 22 },
 });

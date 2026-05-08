@@ -28,6 +28,7 @@ export const LoginResponse = zod.object({
     id: zod.number(),
     email: zod.string(),
     name: zod.string(),
+    phone: zod.string().optional(),
     role: zod.enum(["user", "admin"]),
     createdAt: zod.string(),
   }),
@@ -49,8 +50,39 @@ export const GetMeResponse = zod.object({
   id: zod.number(),
   email: zod.string(),
   name: zod.string(),
+  phone: zod.string().optional(),
   role: zod.enum(["user", "admin"]),
   createdAt: zod.string(),
+});
+
+/**
+ * @summary Update current user profile
+ */
+export const UpdateProfileBody = zod.object({
+  name: zod.string().optional(),
+  email: zod.string().optional(),
+  phone: zod.string().optional(),
+});
+
+export const UpdateProfileResponse = zod.object({
+  id: zod.number(),
+  email: zod.string(),
+  name: zod.string(),
+  phone: zod.string().optional(),
+  role: zod.enum(["user", "admin"]),
+  createdAt: zod.string(),
+});
+
+/**
+ * @summary Change current user password
+ */
+export const ChangePasswordBody = zod.object({
+  currentPassword: zod.string(),
+  newPassword: zod.string(),
+});
+
+export const ChangePasswordResponse = zod.object({
+  message: zod.string(),
 });
 
 /**

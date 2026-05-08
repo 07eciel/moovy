@@ -35,8 +35,20 @@ export interface User {
   id: number;
   email: string;
   name: string;
+  phone?: string;
   role: UserRole;
   createdAt: string;
+}
+
+export interface UpdateProfileBody {
+  name?: string;
+  email?: string;
+  phone?: string;
+}
+
+export interface ChangePasswordBody {
+  currentPassword: string;
+  newPassword: string;
 }
 
 export interface AuthResponse {
@@ -161,6 +173,10 @@ export interface LikeResponse {
   likesCount: number;
   userHasLiked: boolean;
 }
+
+export type ChangePassword200 = {
+  message: string;
+};
 
 export type GetLignesParams = {
   cityId?: number;
