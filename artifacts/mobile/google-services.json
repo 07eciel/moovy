@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "233342943172",
+    "project_id": "moovy-00226",
+    "storage_bucket": "moovy-00226.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:233342943172:android:f4020435cae794a6e66e91",
+        "android_client_info": {
+          "package_name": "com.moovy.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAl01-3QsT6vA8rnXtQ-MpjnL6UOQEp8L4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

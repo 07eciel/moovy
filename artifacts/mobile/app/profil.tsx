@@ -1,7 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useUpdateProfile, useChangePassword, useGetContributions } from "@workspace/api-client-react";
 import { useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -12,11 +11,38 @@ import {
   TextInput,
   View,
 } from "react-native";
+import {
+  reauthenticateWithCredential,
+  EmailAuthProvider,
+  updatePassword,
+  updateProfile,
+} from "firebase/auth";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 
+// ─── Password strength ───────────────────────────────────────────────────────
+function validatePassword(pw: string): string | null {
+  if (pw.length < 8) return "Au moins 8 caractères";
+  if (!/[A-Z]/.test(pw)) return "Au moins une majuscule";
+  if (!/[0-9]/.test(pw)) return "Au moins un chiffre";
+  if (!/[^A-Za-z0-9]/.test(pw)) return "Au moins un caractère spécial (!@#$…)";
+  return null;
+}
+
+// ─── Phone validation (Burkina) ───────────────────────────────────────────────
+function validateBurkinaPhone(digits: string): string | null {
+  if (digits.length === 0) return null; // facultatif
+  if (!/^\d{8}$/.test(digits)) return "Numéro invalide (8 chiffres requis)";
+  // Préfixes opérateurs BF : 05/06/07 (Moov), 01/02/03 (Orange), 70/71/72/73/74/75/76/77/78/79 (Telecel)
+  const prefix2 = digits.slice(0, 2);
+  const validPrefixes = ["05","06","07","01","02","03","70","71","72","73","74","75","76","77","78","79","20","25","50","55"];
+  if (!validPrefixes.includes(prefix2)) return "Préfixe non reconnu (puce burkinabè requise)";
+  return null;
+}
+
+// ─── Components ──────────────────────────────────────────────────────────────
 function SectionTitle({ title }: { title: string }) {
   const colors = useColors();
   return (
@@ -27,15 +53,8 @@ function SectionTitle({ title }: { title: string }) {
 }
 
 function Field({
-  label,
-  icon,
-  value,
-  onChangeText,
-  placeholder,
-  keyboardType,
-  autoCapitalize,
-  secureTextEntry,
-  errorMsg,
+  label, icon, value, onChangeText, placeholder,
+  keyboardType, autoCapitalize, secureTextEntry, errorMsg,
 }: {
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
@@ -78,106 +97,114 @@ function Field({
           </Pressable>
         )}
       </View>
-      {errorMsg && (
-        <Text style={styles.fieldError}>{errorMsg}</Text>
-      )}
+      {errorMsg ? <Text style={styles.fieldError}>{errorMsg}</Text> : null}
     </View>
   );
 }
 
+function PhoneField({
+  value, onChangeText, errorMsg,
+}: {
+  value: string;
+  onChangeText: (t: string) => void;
+  errorMsg?: string | null;
+}) {
+  const colors = useColors();
+  return (
+    <View style={styles.field}>
+      <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Téléphone</Text>
+      <View style={[
+        styles.inputRow,
+        { backgroundColor: colors.card, borderColor: errorMsg ? "#FCA5A5" : colors.border },
+      ]}>
+        {/* Drapeau + indicatif fixe */}
+        <View style={styles.phonePrefix}>
+          <Text style={styles.flagEmoji}>🇧🇫</Text>
+          <Text style={[styles.dialCode, { color: colors.foreground }]}>+226</Text>
+          <View style={[styles.phoneDivider, { backgroundColor: colors.border }]} />
+        </View>
+        <TextInput
+          style={[styles.input, { color: colors.foreground }]}
+          value={value}
+          onChangeText={t => onChangeText(t.replace(/\D/g, "").slice(0, 8))}
+          placeholder="XX XX XX XX"
+          placeholderTextColor={colors.mutedForeground}
+          keyboardType="phone-pad"
+          maxLength={8}
+        />
+        <Ionicons name="call-outline" size={18} color={colors.mutedForeground} />
+      </View>
+      {errorMsg
+        ? <Text style={styles.fieldError}>{errorMsg}</Text>
+        : <Text style={[styles.fieldHint, { color: colors.mutedForeground }]}>
+            Puces Moov, Orange ou Telecel BF uniquement
+          </Text>
+      }
+    </View>
+  );
+}
+
+function AlertBox({ type, msg }: { type: "error" | "success"; msg: string }) {
+  const colors = useColors();
+  return (
+    <View style={[
+      styles.alertBox,
+      type === "error"
+        ? { backgroundColor: "#FEF2F2", borderColor: "#FCA5A5" }
+        : { backgroundColor: "#F0FDF4", borderColor: "#86EFAC" },
+    ]}>
+      <Ionicons
+        name={type === "error" ? "alert-circle-outline" : "checkmark-circle-outline"}
+        size={18}
+        color={type === "error" ? "#DC2626" : "#16A34A"}
+      />
+      <Text style={type === "error" ? styles.alertErrorText : styles.alertSuccessText}>
+        {msg}
+      </Text>
+    </View>
+  );
+}
+
+// ─── Main screen ─────────────────────────────────────────────────────────────
 export default function ProfilScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { user, logout, updateUser, isAdmin } = useAuth();
+  const { user, firebaseUser, logout, updateUser } = useAuth();
 
+  // Profile form
   const [name, setName] = useState(user?.name ?? "");
-  const [email, setEmail] = useState(user?.email ?? "");
-  const [phone, setPhone] = useState(user?.phone ?? "");
+  const [email] = useState(user?.email ?? ""); // email not editable (Firebase)
+  const [phone, setPhone] = useState(user?.phone?.replace("+226", "") ?? "");
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileSuccess, setProfileSuccess] = useState(false);
 
+  // Password form
   const [currentPw, setCurrentPw] = useState("");
   const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
+  const [newPwError, setNewPwError] = useState<string | null>(null);
+  const [confirmPwError, setConfirmPwError] = useState<string | null>(null);
+  const [pwLoading, setPwLoading] = useState(false);
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwSuccess, setPwSuccess] = useState(false);
 
-  const [confirmLogout, setConfirmLogout] = useState(false);
+  // Logout confirm
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
-  const updateProfileMutation = useUpdateProfile();
-  const changePasswordMutation = useChangePassword();
-  const { data: contributions } = useGetContributions({ status: "pending" });
-  const pendingCount = contributions?.length ?? 0;
-
-  const topInset = Platform.OS === "web" ? 20 : insets.top;
-  const bottomInset = (Platform.OS === "web" ? 34 : insets.bottom) + 100;
-
-  async function handleSaveProfile() {
-    setProfileError(null);
-    setProfileSuccess(false);
-    if (!name.trim()) { setProfileError("Le nom ne peut pas être vide"); return; }
-    if (!email.trim() || !email.includes("@")) { setProfileError("Email invalide"); return; }
-    try {
-      const updated = await updateProfileMutation.mutateAsync({
-        data: {
-          name: name.trim(),
-          email: email.trim(),
-          phone: phone.trim() || undefined,
-        },
-      });
-      await updateUser({
-        name: updated.name,
-        email: updated.email,
-        phone: updated.phone ?? undefined,
-      });
-      setProfileSuccess(true);
-      setTimeout(() => setProfileSuccess(false), 3000);
-    } catch (err: unknown) {
-      const msg =
-        err && typeof err === "object" && "response" in err
-          ? ((err as { response?: { data?: { error?: string } } }).response?.data?.error ?? "Erreur lors de la sauvegarde")
-          : "Impossible de mettre à jour le profil";
-      setProfileError(msg);
-    }
-  }
-
-  async function handleChangePassword() {
-    setPwError(null);
-    setPwSuccess(false);
-    if (!currentPw) { setPwError("Saisissez votre mot de passe actuel"); return; }
-    if (newPw.length < 6) { setPwError("Le nouveau mot de passe doit faire au moins 6 caractères"); return; }
-    if (newPw !== confirmPw) { setPwError("Les mots de passe ne correspondent pas"); return; }
-    try {
-      await changePasswordMutation.mutateAsync({
-        data: { currentPassword: currentPw, newPassword: newPw },
-      });
-      setPwSuccess(true);
-      setCurrentPw("");
-      setNewPw("");
-      setConfirmPw("");
-      setTimeout(() => setPwSuccess(false), 3000);
-    } catch (err: unknown) {
-      const msg =
-        err && typeof err === "object" && "response" in err
-          ? ((err as { response?: { data?: { error?: string } } }).response?.data?.error ?? "Erreur")
-          : "Impossible de changer le mot de passe";
-      setPwError(msg);
-    }
-  }
-
+  // ── Guest view ──
   if (!user) {
     return (
-      <View style={[styles.container, styles.centerContent, { backgroundColor: colors.background, paddingTop: topInset }]}>
-        <Ionicons name="person-circle-outline" size={80} color={colors.primary} />
-        <Text style={[styles.guestTitle, { color: colors.foreground }]}>
-          Rejoignez la communauté
-        </Text>
+      <View style={[styles.guestContainer, { backgroundColor: colors.background, paddingTop: insets.top + 20 }]}>
+        <Ionicons name="person-circle-outline" size={80} color={colors.mutedForeground} />
+        <Text style={[styles.guestTitle, { color: colors.foreground }]}>Mon profil</Text>
         <Text style={[styles.guestSub, { color: colors.mutedForeground }]}>
-          Connectez-vous pour accéder à votre profil et contribuer
+          Connectez-vous pour accéder à votre profil et gérer vos contributions.
         </Text>
         <Pressable
-          style={[styles.primaryBtn, { backgroundColor: colors.primary }]}
+          style={[styles.primaryBtn, { backgroundColor: colors.primary, marginTop: 8 }]}
           onPress={() => router.push("/auth/login")}
         >
           <Text style={[styles.primaryBtnText, { color: colors.primaryForeground }]}>
@@ -185,67 +212,115 @@ export default function ProfilScreen() {
           </Text>
         </Pressable>
         <Pressable onPress={() => router.push("/auth/register")}>
-          <Text style={[styles.linkText, { color: colors.primary }]}>Créer un compte</Text>
+          <Text style={[styles.linkText, { color: colors.primary }]}>
+            Créer un compte
+          </Text>
         </Pressable>
-        <Pressable
-          onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)")}
-          style={[styles.backBtn, { top: topInset + 12 }]}
-        >
-          <Ionicons name="chevron-back" size={24} color={colors.foreground} />
-        </Pressable>
+      </View>
+    );
+  }
+
+  // ── Save profile ──
+  async function handleSaveProfile() {
+    const phoneErr = validateBurkinaPhone(phone);
+    setPhoneError(phoneErr);
+    if (phoneErr) return;
+
+    setProfileLoading(true);
+    setProfileError(null);
+    setProfileSuccess(false);
+    try {
+      if (firebaseUser && name !== firebaseUser.displayName) {
+        await updateProfile(firebaseUser, { displayName: name });
+      }
+      await updateUser({
+        name,
+        phone: phone ? `+226${phone}` : undefined,
+      });
+      setProfileSuccess(true);
+    } catch (e: any) {
+      setProfileError(e.message ?? "Erreur lors de la mise à jour");
+    } finally {
+      setProfileLoading(false);
+    }
+  }
+
+  // ── Change password ──
+  async function handleChangePassword() {
+    setNewPwError(null);
+    setConfirmPwError(null);
+    setPwError(null);
+    setPwSuccess(false);
+
+    const strengthErr = validatePassword(newPw);
+    if (strengthErr) { setNewPwError(strengthErr); return; }
+    if (newPw !== confirmPw) { setConfirmPwError("Les mots de passe ne correspondent pas"); return; }
+
+    setPwLoading(true);
+    try {
+      if (!firebaseUser?.email) throw new Error("Utilisateur introuvable");
+      const cred = EmailAuthProvider.credential(firebaseUser.email, currentPw);
+      await reauthenticateWithCredential(firebaseUser, cred);
+      await updatePassword(firebaseUser, newPw);
+      setPwSuccess(true);
+      setCurrentPw(""); setNewPw(""); setConfirmPw("");
+    } catch (e: any) {
+      const code = e.code ?? "";
+      if (code === "auth/wrong-password" || code === "auth/invalid-credential") {
+        setPwError("Mot de passe actuel incorrect");
+      } else {
+        setPwError(e.message ?? "Erreur");
+      }
+    } finally {
+      setPwLoading(false);
+    }
+  }
+
+  // ── Password strength indicator ──
+  function StrengthBar() {
+    if (!newPw) return null;
+    const checks = [
+      newPw.length >= 8,
+      /[A-Z]/.test(newPw),
+      /[0-9]/.test(newPw),
+      /[^A-Za-z0-9]/.test(newPw),
+    ];
+    const score = checks.filter(Boolean).length;
+    const color = score <= 1 ? "#DC2626" : score === 2 ? "#F97316" : score === 3 ? "#EAB308" : "#16A34A";
+    const label = score <= 1 ? "Très faible" : score === 2 ? "Faible" : score === 3 ? "Moyen" : "Fort";
+    return (
+      <View style={styles.strengthContainer}>
+        <View style={styles.strengthBars}>
+          {[0,1,2,3].map(i => (
+            <View key={i} style={[styles.strengthBar, { backgroundColor: i < score ? color : colors.border }]} />
+          ))}
+        </View>
+        <Text style={[styles.strengthLabel, { color }]}>{label}</Text>
       </View>
     );
   }
 
   return (
     <KeyboardAwareScrollView
-      style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={[styles.content, { paddingTop: topInset + 56, paddingBottom: bottomInset }]}
+      style={{ flex: 1, backgroundColor: colors.background }}
+      contentContainerStyle={[styles.container, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 32 }]}
       showsVerticalScrollIndicator={false}
-      bottomOffset={24}
-      keyboardShouldPersistTaps="handled"
     >
-      <Pressable
-        onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)")}
-        style={[styles.backBtn, { top: topInset + 12 }]}
-      >
-        <Ionicons name="chevron-back" size={24} color={colors.foreground} />
-      </Pressable>
-
-      <View style={styles.avatarSection}>
-        <View style={[styles.avatar, { backgroundColor: colors.primary }]}>
-          <Text style={[styles.avatarText, { color: colors.primaryForeground }]}>
-            {user.name.charAt(0).toUpperCase()}
+      {/* Header */}
+      <View style={styles.header}>
+        <View style={[styles.avatar, { backgroundColor: colors.primary + "22" }]}>
+          <Text style={[styles.avatarLetter, { color: colors.primary }]}>
+            {(user.name ?? "?")[0].toUpperCase()}
           </Text>
         </View>
-        <View>
-          <Text style={[styles.userName, { color: colors.foreground }]}>{user.name}</Text>
-          <Text style={[styles.userEmail, { color: colors.mutedForeground }]}>{user.email}</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.headerName, { color: colors.foreground }]}>{user.name}</Text>
+          <Text style={[styles.headerEmail, { color: colors.mutedForeground }]}>{user.email}</Text>
         </View>
-        {isAdmin && (
-          <View style={[styles.adminBadge, { backgroundColor: colors.accent }]}>
-            <Text style={[styles.adminText, { color: colors.accentForeground }]}>Admin</Text>
-          </View>
-        )}
       </View>
 
-      {isAdmin && (
-        <Pressable
-          style={[styles.adminBtn, { backgroundColor: colors.accent + "20", borderColor: colors.accent }]}
-          onPress={() => router.push("/admin" as never)}
-        >
-          <Ionicons name="shield-checkmark-outline" size={18} color={colors.accent} />
-          <Text style={[styles.adminBtnText, { color: colors.accent }]}>Gestion admin</Text>
-          {pendingCount > 0 && (
-            <View style={[styles.badge, { backgroundColor: colors.accent }]}>
-              <Text style={[styles.badgeText, { color: colors.accentForeground }]}>{pendingCount}</Text>
-            </View>
-          )}
-          <Ionicons name="chevron-forward" size={16} color={colors.accent} style={{ marginLeft: "auto" }} />
-        </Pressable>
-      )}
-
-      <View style={styles.block}>
+      {/* ── Informations personnelles ── */}
+      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <SectionTitle title="Informations personnelles" />
         <View style={styles.fieldGroup}>
           <Field
@@ -253,144 +328,136 @@ export default function ProfilScreen() {
             icon="person-outline"
             value={name}
             onChangeText={t => { setName(t); setProfileError(null); setProfileSuccess(false); }}
-            placeholder="Votre nom complet"
-            autoCapitalize="words"
+            placeholder="Votre nom"
           />
           <Field
-            label="Adresse email"
+            label="Email"
             icon="mail-outline"
             value={email}
-            onChangeText={t => { setEmail(t); setProfileError(null); setProfileSuccess(false); }}
+            onChangeText={() => {}}
             placeholder="votre@email.com"
             keyboardType="email-address"
             autoCapitalize="none"
           />
-          <Field
-            label="Téléphone"
-            icon="call-outline"
+          <PhoneField
             value={phone}
-            onChangeText={t => { setPhone(t); setProfileError(null); setProfileSuccess(false); }}
-            placeholder="+226 XX XX XX XX"
-            keyboardType="phone-pad"
+            onChangeText={t => { setPhone(t); setPhoneError(null); setProfileError(null); setProfileSuccess(false); }}
+            errorMsg={phoneError}
           />
         </View>
 
-        {profileError && (
-          <View style={[styles.alertBox, { backgroundColor: "#FEF2F2", borderColor: "#FCA5A5" }]}>
-            <Ionicons name="alert-circle-outline" size={16} color="#DC2626" />
-            <Text style={styles.alertErrorText}>{profileError}</Text>
-          </View>
-        )}
-        {profileSuccess && (
-          <View style={[styles.alertBox, { backgroundColor: "#DCFCE7", borderColor: "#86EFAC" }]}>
-            <Ionicons name="checkmark-circle-outline" size={16} color="#16A34A" />
-            <Text style={styles.alertSuccessText}>Profil mis à jour avec succès</Text>
-          </View>
-        )}
+        {profileError && <AlertBox type="error" msg={profileError} />}
+        {profileSuccess && <AlertBox type="success" msg="Profil mis à jour avec succès !" />}
 
         <Pressable
-          style={({ pressed }) => [
-            styles.primaryBtn,
-            { backgroundColor: updateProfileMutation.isPending ? colors.mutedForeground : colors.primary, opacity: pressed ? 0.85 : 1 },
-          ]}
+          style={[styles.primaryBtn, { backgroundColor: colors.primary, marginTop: 4 }]}
           onPress={handleSaveProfile}
-          disabled={updateProfileMutation.isPending}
+          disabled={profileLoading}
         >
-          {updateProfileMutation.isPending ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={[styles.primaryBtnText, { color: colors.primaryForeground }]}>
-              Enregistrer
-            </Text>
-          )}
+          {profileLoading
+            ? <ActivityIndicator color={colors.primaryForeground} />
+            : <Text style={[styles.primaryBtnText, { color: colors.primaryForeground }]}>
+                Enregistrer
+              </Text>
+          }
         </Pressable>
       </View>
 
-      <View style={styles.block}>
+      {/* ── Sécurité ── */}
+      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <SectionTitle title="Sécurité" />
         <View style={styles.fieldGroup}>
           <Field
             label="Mot de passe actuel"
             icon="lock-closed-outline"
             value={currentPw}
-            onChangeText={t => { setCurrentPw(t); setPwError(null); setPwSuccess(false); }}
-            placeholder="••••••••"
+            onChangeText={t => { setCurrentPw(t); setPwError(null); }}
             secureTextEntry
           />
+          <View>
+            <Field
+              label="Nouveau mot de passe"
+              icon="lock-open-outline"
+              value={newPw}
+              onChangeText={t => { setNewPw(t); setNewPwError(null); setPwError(null); setPwSuccess(false); }}
+              secureTextEntry
+              errorMsg={newPwError}
+            />
+            <StrengthBar />
+          </View>
           <Field
-            label="Nouveau mot de passe"
+            label="Confirmer le mot de passe"
             icon="lock-open-outline"
-            value={newPw}
-            onChangeText={t => { setNewPw(t); setPwError(null); setPwSuccess(false); }}
-            placeholder="Min. 6 caractères"
-            secureTextEntry
-          />
-          <Field
-            label="Confirmer le nouveau mot de passe"
-            icon="checkmark-circle-outline"
             value={confirmPw}
-            onChangeText={t => { setConfirmPw(t); setPwError(null); setPwSuccess(false); }}
-            placeholder="Répétez le mot de passe"
+            onChangeText={t => { setConfirmPw(t); setConfirmPwError(null); }}
             secureTextEntry
+            errorMsg={confirmPwError}
           />
         </View>
 
-        {pwError && (
-          <View style={[styles.alertBox, { backgroundColor: "#FEF2F2", borderColor: "#FCA5A5" }]}>
-            <Ionicons name="alert-circle-outline" size={16} color="#DC2626" />
-            <Text style={styles.alertErrorText}>{pwError}</Text>
-          </View>
-        )}
-        {pwSuccess && (
-          <View style={[styles.alertBox, { backgroundColor: "#DCFCE7", borderColor: "#86EFAC" }]}>
-            <Ionicons name="checkmark-circle-outline" size={16} color="#16A34A" />
-            <Text style={styles.alertSuccessText}>Mot de passe modifié avec succès</Text>
-          </View>
-        )}
+        <View style={[styles.rulesBox, { borderColor: colors.border, backgroundColor: colors.border + "40" }]}>
+          <Text style={[styles.rulesTitle, { color: colors.mutedForeground }]}>Le mot de passe doit contenir :</Text>
+          {[
+            ["Au moins 8 caractères", newPw.length >= 8],
+            ["Une majuscule (A-Z)", /[A-Z]/.test(newPw)],
+            ["Un chiffre (0-9)", /[0-9]/.test(newPw)],
+            ["Un caractère spécial (!@#$…)", /[^A-Za-z0-9]/.test(newPw)],
+          ].map(([label, ok]) => (
+            <View key={label as string} style={styles.ruleRow}>
+              <Ionicons
+                name={ok ? "checkmark-circle" : "ellipse-outline"}
+                size={14}
+                color={ok ? "#16A34A" : colors.mutedForeground}
+              />
+              <Text style={[styles.ruleText, { color: ok ? "#16A34A" : colors.mutedForeground }]}>
+                {label as string}
+              </Text>
+            </View>
+          ))}
+        </View>
+
+        {pwError && <AlertBox type="error" msg={pwError} />}
+        {pwSuccess && <AlertBox type="success" msg="Mot de passe modifié avec succès !" />}
 
         <Pressable
-          style={({ pressed }) => [
-            styles.outlineBtn,
-            { borderColor: colors.primary, opacity: pressed ? 0.85 : 1 },
-          ]}
+          style={[styles.primaryBtn, { backgroundColor: colors.primary, marginTop: 4 }]}
           onPress={handleChangePassword}
-          disabled={changePasswordMutation.isPending}
+          disabled={pwLoading || !currentPw || !newPw || !confirmPw}
         >
-          {changePasswordMutation.isPending ? (
-            <ActivityIndicator color={colors.primary} />
-          ) : (
-            <Text style={[styles.outlineBtnText, { color: colors.primary }]}>
-              Changer le mot de passe
-            </Text>
-          )}
+          {pwLoading
+            ? <ActivityIndicator color={colors.primaryForeground} />
+            : <Text style={[styles.primaryBtnText, { color: colors.primaryForeground }]}>
+                Modifier le mot de passe
+              </Text>
+          }
         </Pressable>
       </View>
 
-      <View style={styles.block}>
-        <SectionTitle title="Compte" />
-        {!confirmLogout ? (
+      {/* ── Déconnexion ── */}
+      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        {!showLogoutConfirm ? (
           <Pressable
             style={[styles.dangerBtn, { borderColor: "#FCA5A5" }]}
-            onPress={() => setConfirmLogout(true)}
+            onPress={() => setShowLogoutConfirm(true)}
           >
-            <Ionicons name="log-out-outline" size={18} color="#DC2626" />
+            <Ionicons name="log-out-outline" size={20} color="#DC2626" />
             <Text style={styles.dangerBtnText}>Se déconnecter</Text>
           </Pressable>
         ) : (
-          <View style={[styles.confirmBox, { backgroundColor: "#FEF2F2", borderColor: "#FCA5A5" }]}>
-            <Text style={[styles.confirmText, { color: "#DC2626" }]}>
+          <View style={[styles.confirmBox, { borderColor: "#FCA5A5", backgroundColor: "#FEF2F2" }]}>
+            <Text style={[styles.confirmText, { color: colors.foreground }]}>
               Confirmer la déconnexion ?
             </Text>
             <View style={styles.confirmRow}>
               <Pressable
                 style={[styles.confirmYes, { backgroundColor: "#DC2626" }]}
-                onPress={logout}
+                onPress={async () => { await logout(); router.replace("/"); }}
               >
-                <Text style={styles.confirmYesText}>Déconnecter</Text>
+                <Text style={styles.confirmYesText}>Oui, déconnecter</Text>
               </Pressable>
               <Pressable
                 style={[styles.confirmNo, { borderColor: colors.border }]}
-                onPress={() => setConfirmLogout(false)}
+                onPress={() => setShowLogoutConfirm(false)}
               >
                 <Text style={[styles.confirmNoText, { color: colors.foreground }]}>Annuler</Text>
               </Pressable>
@@ -402,52 +469,21 @@ export default function ProfilScreen() {
   );
 }
 
+// ─── Styles ──────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  centerContent: {
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 16,
-    paddingHorizontal: 32,
-  },
-  content: { paddingHorizontal: 20, gap: 28 },
-  backBtn: {
-    position: "absolute",
-    left: 16,
-    width: 36,
-    height: 36,
-    alignItems: "center",
-    justifyContent: "center",
-    zIndex: 10,
-  },
-  avatarSection: { flexDirection: "row", alignItems: "center", gap: 14, flexWrap: "wrap" },
-  avatar: {
-    width: 64, height: 64, borderRadius: 32,
-    alignItems: "center", justifyContent: "center",
-  },
-  avatarText: { fontSize: 26, fontFamily: "Inter_700Bold" },
-  userName: { fontSize: 20, fontFamily: "Inter_700Bold" },
-  userEmail: { fontSize: 13, fontFamily: "Inter_400Regular" },
-  adminBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 },
-  adminText: { fontSize: 12, fontFamily: "Inter_700Bold" },
-  adminBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    padding: 14,
-    borderRadius: 14,
-    borderWidth: 1.5,
-  },
-  adminBtnText: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
-  badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 },
-  badgeText: { fontSize: 11, fontFamily: "Inter_700Bold" },
-  block: { gap: 12 },
-  sectionTitle: {
-    fontSize: 11, fontFamily: "Inter_600SemiBold", letterSpacing: 0.8, marginBottom: 2,
-  },
+  container: { paddingHorizontal: 16, gap: 16 },
+  guestContainer: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32, gap: 16 },
+  header: { flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 4, marginBottom: 4 },
+  avatar: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center" },
+  avatarLetter: { fontSize: 24, fontFamily: "Inter_700Bold" },
+  headerName: { fontSize: 18, fontFamily: "Inter_700Bold" },
+  headerEmail: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 2 },
+  card: { borderRadius: 16, borderWidth: 1.5, padding: 16, gap: 14 },
+  sectionTitle: { fontSize: 11, fontFamily: "Inter_600SemiBold", letterSpacing: 0.8, marginBottom: 2 },
   fieldGroup: { gap: 12 },
   field: { gap: 6 },
   fieldLabel: { fontSize: 14, fontFamily: "Inter_500Medium" },
+  fieldHint: { fontSize: 11, fontFamily: "Inter_400Regular" },
   inputRow: {
     flexDirection: "row", alignItems: "center", gap: 10,
     paddingHorizontal: 14, paddingVertical: 14,
@@ -455,22 +491,29 @@ const styles = StyleSheet.create({
   },
   input: { flex: 1, fontSize: 15, fontFamily: "Inter_400Regular", padding: 0, margin: 0 },
   fieldError: { fontSize: 12, fontFamily: "Inter_400Regular", color: "#DC2626" },
+  phonePrefix: { flexDirection: "row", alignItems: "center", gap: 6 },
+  flagEmoji: { fontSize: 20 },
+  dialCode: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
+  phoneDivider: { width: 1.5, height: 20, marginRight: 4 },
   alertBox: {
     flexDirection: "row", alignItems: "center", gap: 8,
     padding: 12, borderRadius: 10, borderWidth: 1,
   },
   alertErrorText: { flex: 1, fontSize: 13, fontFamily: "Inter_400Regular", color: "#DC2626" },
   alertSuccessText: { flex: 1, fontSize: 13, fontFamily: "Inter_400Regular", color: "#16A34A" },
+  strengthContainer: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6 },
+  strengthBars: { flexDirection: "row", gap: 4, flex: 1 },
+  strengthBar: { flex: 1, height: 4, borderRadius: 2 },
+  strengthLabel: { fontSize: 12, fontFamily: "Inter_500Medium" },
+  rulesBox: { padding: 12, borderRadius: 10, borderWidth: 1, gap: 6 },
+  rulesTitle: { fontSize: 12, fontFamily: "Inter_500Medium", marginBottom: 2 },
+  ruleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  ruleText: { fontSize: 12, fontFamily: "Inter_400Regular" },
   primaryBtn: {
     paddingVertical: 16, borderRadius: 14,
     alignItems: "center", justifyContent: "center",
   },
   primaryBtnText: { fontSize: 16, fontFamily: "Inter_600SemiBold" },
-  outlineBtn: {
-    paddingVertical: 15, borderRadius: 14,
-    alignItems: "center", borderWidth: 1.5,
-  },
-  outlineBtnText: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
   dangerBtn: {
     flexDirection: "row", alignItems: "center", justifyContent: "center",
     gap: 10, paddingVertical: 15, borderRadius: 14, borderWidth: 1.5,
@@ -492,4 +535,9 @@ const styles = StyleSheet.create({
   guestTitle: { fontSize: 22, fontFamily: "Inter_700Bold", textAlign: "center" },
   guestSub: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "center", lineHeight: 22 },
   linkText: { fontSize: 14, fontFamily: "Inter_500Medium" },
+  outlineBtn: {
+    paddingVertical: 15, borderRadius: 14,
+    alignItems: "center", borderWidth: 1.5,
+  },
+  outlineBtnText: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
 });

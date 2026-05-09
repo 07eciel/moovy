@@ -1,9 +1,18 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { setAuthTokenGetter } from "@workspace/api-client-react";
 import React, { createContext, useContext, useEffect, useState } from "react";
+import {
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut,
+  updateProfile,
+  User as FirebaseUser,
+} from "firebase/auth";
+import { doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
+import { auth, db } from "@/lib/firebase";
 
 export interface AuthUser {
-  id: number;
+  id: string;
   email: string;
   name: string;
   phone?: string;
@@ -12,9 +21,10 @@ export interface AuthUser {
 
 interface AuthContextType {
   user: AuthUser | null;
-  token: string | null;
+  firebaseUser: FirebaseUser | null;
   isLoading: boolean;
-  login: (token: string, user: AuthUser) => Promise<void>;
+  login: (email: string, password: string) => Promise<void>;
+  register: (email: string, password: string, name: string) => Promise<void>;
   logout: () => Promise<void>;
   updateUser: (updates: Partial<AuthUser>) => Promise<void>;
   isAdmin: boolean;
@@ -22,77 +32,79 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType>({
   user: null,
-  token: null,
+  firebaseUser: null,
   isLoading: true,
   login: async () => {},
+  register: async () => {},
   logout: async () => {},
   updateUser: async () => {},
   isAdmin: false,
 });
 
-const TOKEN_KEY = "@moovy:token";
-const USER_KEY = "@moovy:user";
+async function fetchUserProfile(uid: string): Promise<AuthUser | null> {
+  const snap = await getDoc(doc(db, "users", uid));
+  if (!snap.exists()) return null;
+  return snap.data() as AuthUser;
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [token, setToken] = useState<string | null>(null);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    setAuthTokenGetter(async () => {
-      const t = await AsyncStorage.getItem(TOKEN_KEY);
-      return t;
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      setFirebaseUser(fbUser);
+      if (fbUser) {
+        const profile = await fetchUserProfile(fbUser.uid);
+        setUser(profile);
+      } else {
+        setUser(null);
+      }
+      setIsLoading(false);
     });
-    loadStoredAuth();
+    return unsub;
   }, []);
 
-  async function loadStoredAuth() {
-    try {
-      const [storedToken, storedUser] = await Promise.all([
-        AsyncStorage.getItem(TOKEN_KEY),
-        AsyncStorage.getItem(USER_KEY),
-      ]);
-      if (storedToken && storedUser) {
-        setToken(storedToken);
-        setUser(JSON.parse(storedUser) as AuthUser);
-      }
-    } catch {
-    } finally {
-      setIsLoading(false);
-    }
+  async function login(email: string, password: string) {
+    const cred = await signInWithEmailAndPassword(auth, email, password);
+    const profile = await fetchUserProfile(cred.user.uid);
+    setUser(profile);
   }
 
-  async function login(newToken: string, newUser: AuthUser) {
-    await Promise.all([
-      AsyncStorage.setItem(TOKEN_KEY, newToken),
-      AsyncStorage.setItem(USER_KEY, JSON.stringify(newUser)),
-    ]);
-    setToken(newToken);
+  async function register(email: string, password: string, name: string) {
+    const cred = await createUserWithEmailAndPassword(auth, email, password);
+    await updateProfile(cred.user, { displayName: name });
+    const newUser: AuthUser = {
+      id: cred.user.uid,
+      email,
+      name,
+      role: "user",
+    };
+    await setDoc(doc(db, "users", cred.user.uid), newUser);
     setUser(newUser);
   }
 
   async function logout() {
-    await Promise.all([
-      AsyncStorage.removeItem(TOKEN_KEY),
-      AsyncStorage.removeItem(USER_KEY),
-    ]);
-    setToken(null);
+    await signOut(auth);
     setUser(null);
+    setFirebaseUser(null);
   }
 
   async function updateUser(updates: Partial<AuthUser>) {
-    const updated = { ...user, ...updates } as AuthUser;
-    await AsyncStorage.setItem(USER_KEY, JSON.stringify(updated));
-    setUser(updated);
+    if (!firebaseUser) return;
+    await updateDoc(doc(db, "users", firebaseUser.uid), updates);
+    setUser((prev) => prev ? { ...prev, ...updates } : prev);
   }
 
   return (
     <AuthContext.Provider
       value={{
         user,
-        token,
+        firebaseUser,
         isLoading,
         login,
+        register,
         logout,
         updateUser,
         isAdmin: user?.role === "admin",

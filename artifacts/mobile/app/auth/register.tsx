@@ -1,5 +1,4 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRegister } from "@workspace/api-client-react";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import {
@@ -21,13 +20,12 @@ export default function RegisterScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { login } = useAuth();
+  const { register } = useAuth();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-
-  const registerMutation = useRegister();
+  const [isPending, setIsPending] = useState(false);
 
   async function handleRegister() {
     if (!name.trim() || !email.trim() || !password.trim()) {
@@ -39,20 +37,22 @@ export default function RegisterScreen() {
       return;
     }
 
+    setIsPending(true);
     try {
-      const result = await registerMutation.mutateAsync({
-        data: { name: name.trim(), email: email.trim(), password },
-      });
-      await login(result.token, {
-        id: result.user.id,
-        email: result.user.email,
-        name: result.user.name,
-        role: result.user.role as "user" | "admin",
-      });
-      router.back();
+      await register(email.trim(), password, name.trim());
+      if (router.canGoBack()) router.back();
+      else router.replace("/(tabs)");
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Erreur lors de l'inscription";
-      Alert.alert("Erreur", msg);
+      const code = (err as { code?: string })?.code;
+      if (code === "auth/email-already-in-use") {
+        Alert.alert("Erreur", "Cet email est déjà utilisé.");
+      } else if (code === "auth/invalid-email") {
+        Alert.alert("Erreur", "Email invalide.");
+      } else {
+        Alert.alert("Erreur", "Erreur lors de l'inscription. Réessayez.");
+      }
+    } finally {
+      setIsPending(false);
     }
   }
 
@@ -61,10 +61,7 @@ export default function RegisterScreen() {
   return (
     <KeyboardAwareScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={[
-        styles.content,
-        { paddingTop: topInset + 20, paddingBottom: insets.bottom + 40 },
-      ]}
+      contentContainerStyle={[styles.content, { paddingTop: topInset + 20, paddingBottom: insets.bottom + 40 }]}
       bottomOffset={24}
       keyboardShouldPersistTaps="handled"
     >
@@ -76,9 +73,7 @@ export default function RegisterScreen() {
         <Ionicons name="person-add" size={32} color={colors.accentForeground} />
       </View>
       <Text style={[styles.title, { color: colors.foreground }]}>Créer un compte</Text>
-      <Text style={[styles.sub, { color: colors.mutedForeground }]}>
-        Rejoignez la communauté MOOVY
-      </Text>
+      <Text style={[styles.sub, { color: colors.mutedForeground }]}>Rejoignez la communauté MOOVY</Text>
 
       <View style={styles.form}>
         <View style={styles.field}>
@@ -130,38 +125,25 @@ export default function RegisterScreen() {
               onSubmitEditing={handleRegister}
             />
             <Pressable onPress={() => setShowPassword(!showPassword)} hitSlop={8}>
-              <Ionicons
-                name={showPassword ? "eye-off-outline" : "eye-outline"}
-                size={18}
-                color={colors.mutedForeground}
-              />
+              <Ionicons name={showPassword ? "eye-off-outline" : "eye-outline"} size={18} color={colors.mutedForeground} />
             </Pressable>
           </View>
         </View>
 
         <Pressable
-          style={({ pressed }) => [
-            styles.registerBtn,
-            { backgroundColor: colors.primary, opacity: pressed ? 0.85 : 1 },
-          ]}
+          style={({ pressed }) => [styles.registerBtn, { backgroundColor: colors.primary, opacity: pressed ? 0.85 : 1 }]}
           onPress={handleRegister}
-          disabled={registerMutation.isPending}
+          disabled={isPending}
         >
-          {registerMutation.isPending ? (
-            <ActivityIndicator color={colors.primaryForeground} />
-          ) : (
-            <Text style={[styles.btnText, { color: colors.primaryForeground }]}>
-              Créer mon compte
-            </Text>
+          {isPending ? <ActivityIndicator color={colors.primaryForeground} /> : (
+            <Text style={[styles.btnText, { color: colors.primaryForeground }]}>Créer mon compte</Text>
           )}
         </Pressable>
 
         <Pressable style={styles.loginLink} onPress={() => router.replace("/auth/login")}>
           <Text style={[styles.loginText, { color: colors.mutedForeground }]}>
             Déjà un compte ?{" "}
-            <Text style={{ color: colors.primary, fontFamily: "Inter_600SemiBold" }}>
-              Se connecter
-            </Text>
+            <Text style={{ color: colors.primary, fontFamily: "Inter_600SemiBold" }}>Se connecter</Text>
           </Text>
         </Pressable>
       </View>
@@ -173,21 +155,13 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { paddingHorizontal: 24, gap: 12 },
   backBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-  logoRow: {
-    width: 64, height: 64, borderRadius: 20,
-    alignItems: "center", justifyContent: "center",
-    alignSelf: "center", marginTop: 20, marginBottom: 8,
-  },
+  logoRow: { width: 64, height: 64, borderRadius: 20, alignItems: "center", justifyContent: "center", alignSelf: "center", marginTop: 20, marginBottom: 8 },
   title: { fontSize: 28, fontFamily: "Inter_700Bold", textAlign: "center" },
   sub: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "center" },
   form: { gap: 16, marginTop: 12 },
   field: { gap: 6 },
   label: { fontSize: 14, fontFamily: "Inter_500Medium" },
-  inputRow: {
-    flexDirection: "row", alignItems: "center", gap: 10,
-    paddingHorizontal: 14, paddingVertical: 14,
-    borderRadius: 14, borderWidth: 1.5,
-  },
+  inputRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 14, borderRadius: 14, borderWidth: 1.5 },
   input: { flex: 1, fontSize: 15, fontFamily: "Inter_400Regular", padding: 0, margin: 0 },
   registerBtn: { paddingVertical: 16, borderRadius: 14, alignItems: "center", marginTop: 8 },
   btnText: { fontSize: 16, fontFamily: "Inter_600SemiBold" },

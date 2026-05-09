@@ -1,16 +1,14 @@
 import { Ionicons } from "@expo/vector-icons";
 import { City } from "@workspace/api-client-react";
 import React from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { useColors } from "@/hooks/useColors";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
-const CITY_ICONS: Record<string, string> = {
-  "Ouagadougou": "business",
-  "Bobo Dioulasso": "partly-sunny",
-  "Koudougou": "leaf",
-  "Ouahigouya": "water",
-  "Dédougou": "star",
-};
+// 🟢 Palette verte homogène pour toutes les cartes
+const GREEN_SHADES = [
+  { bg: "#16a34a", text: "#ffffff", sub: "#bbf7d0", count: "#ffffff" }, // vert foncé
+  { bg: "#dcfce7", text: "#15803d", sub: "#86efac", count: "#16a34a" }, // vert clair
+  { bg: "#22c55e", text: "#ffffff", sub: "#bbf7d0", count: "#ffffff" }, // vert moyen
+];
 
 interface CityCardProps {
   city: City;
@@ -19,53 +17,32 @@ interface CityCardProps {
 }
 
 export function CityCard({ city, onPress, index = 0 }: CityCardProps) {
-  const colors = useColors();
-  const iconName = (CITY_ICONS[city.name] ?? "map") as keyof typeof Ionicons.glyphMap;
-
-  const isAccent = index % 3 === 0;
+  const shade = GREEN_SHADES[index % GREEN_SHADES.length];
 
   return (
     <Pressable
       style={({ pressed }) => [
         styles.card,
         {
-          backgroundColor: isAccent ? colors.accent : colors.card,
-          borderColor: isAccent ? colors.accent : colors.border,
+          backgroundColor: shade.bg,
           opacity: pressed ? 0.85 : 1,
           transform: [{ scale: pressed ? 0.97 : 1 }],
         },
       ]}
       onPress={onPress}
     >
-      <Ionicons
-        name={iconName}
-        size={28}
-        color={isAccent ? colors.accentForeground : colors.primary}
-      />
-      <Text
-        style={[
-          styles.name,
-          { color: isAccent ? colors.accentForeground : colors.foreground },
-        ]}
-        numberOfLines={2}
-      >
+      {/* 🗺️ Icône map identique pour toutes les villes */}
+      <Ionicons name="map" size={26} color={shade.text} />
+
+      <Text style={[styles.name, { color: shade.text }]} numberOfLines={2}>
         {city.name}
       </Text>
+
       <View style={styles.countRow}>
-        <Text
-          style={[
-            styles.count,
-            { color: isAccent ? colors.accentForeground : colors.primary },
-          ]}
-        >
+        <Text style={[styles.count, { color: shade.count }]}>
           {city.lignesCount}
         </Text>
-        <Text
-          style={[
-            styles.countLabel,
-            { color: isAccent ? colors.accentForeground : colors.mutedForeground },
-          ]}
-        >
+        <Text style={[styles.countLabel, { color: shade.sub }]}>
           {city.lignesCount > 1 ? "lignes" : "ligne"}
         </Text>
       </View>
@@ -77,7 +54,6 @@ const styles = StyleSheet.create({
   card: {
     flex: 1,
     borderRadius: 16,
-    borderWidth: 1.5,
     padding: 16,
     gap: 8,
     minHeight: 130,

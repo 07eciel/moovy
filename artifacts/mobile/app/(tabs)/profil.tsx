@@ -1,5 +1,2 @@
-import { View } from "react-native";
-
-export default function ProfilTab() {
-  return <View />;
-}
+import ProfilScreen from "../profil";
+export default ProfilScreen;
